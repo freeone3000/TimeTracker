@@ -1,0 +1,104 @@
+import SwiftUI
+import SwiftData
+
+/// Sheet for adding a new span or adjusting an existing one.
+struct EntryEditorView: View {
+    enum Mode {
+        case add
+        case edit(TimeEntry)
+    }
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.calendar) private var calendar
+    @Environment(\.dismiss) private var dismiss
+
+    private let mode: Mode
+    private let day: Date
+
+    @State private var start: Date
+    @State private var end: Date
+    /// Mirrors "no end yet". Only offered when it cannot create a second open entry.
+    @State private var isOpen: Bool
+
+    /// - Parameter day: the day being edited, used to seed sensible defaults.
+    init(mode: Mode, day: Date, calendar: Calendar = .current) {
+        self.mode = mode
+        self.day = day
+        switch mode {
+        case .add:
+            let defaultStart = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+            _start = State(initialValue: defaultStart)
+            _end = State(initialValue: defaultStart.addingTimeInterval(8 * 3600))
+            _isOpen = State(initialValue: false)
+        case .edit(let entry):
+            _start = State(initialValue: entry.start)
+            _end = State(initialValue: entry.end ?? entry.start.addingTimeInterval(3600))
+            _isOpen = State(initialValue: entry.isOpen)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("Start", selection: $start)
+                    if isOpen {
+                        LabeledContent("End", value: "In progress")
+                    } else {
+                        DatePicker("End", selection: $end, in: start...)
+                    }
+                } footer: {
+                    if isOpen {
+                        Text("This span is still running and ends when you clock out.")
+                    } else {
+                        Text("Duration: \(duration.fractionalHoursText) h")
+                    }
+                }
+
+                if case .edit(let entry) = mode, entry.isOpen {
+                    Section {
+                        Toggle("Still clocked in", isOn: $isOpen)
+                    } footer: {
+                        Text("Turn this off to close the span at a specific time.")
+                    }
+                }
+            }
+            .navigationTitle(isAdding ? "Add Span" : "Edit Span")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled(!isValid)
+                }
+            }
+            .onChange(of: start) { _, newStart in
+                // Keep the pair ordered while the user drags the start forward.
+                if end < newStart { end = newStart }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var isAdding: Bool { if case .add = mode { true } else { false } }
+    private var duration: TimeInterval { max(0, end.timeIntervalSince(start)) }
+    private var isValid: Bool { isOpen || end >= start }
+
+    private func save() {
+        switch mode {
+        case .add:
+            context.insert(TimeEntry(start: start, end: end))
+        case .edit(let entry):
+            entry.start = start
+            entry.end = isOpen ? nil : max(end, start)
+        }
+        try? context.save()
+        dismiss()
+    }
+}
+
+#Preview {
+    EntryEditorView(mode: .add, day: .now)
+        .modelContainer(for: TimeEntry.self, inMemory: true)
+}
