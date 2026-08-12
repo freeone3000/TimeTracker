@@ -185,11 +185,12 @@ TimeTrackerTests/
 - **Live values tick via `TimelineView`**, once a second for the running clock
   and the current week; past weeks refresh hourly.
 - **Dismissing the span editor saves; only Cancel discards.** Swiping the
-  `EntryEditorView` sheet down or tapping outside it commits the edit, matching
-  how the system apps treat an existing record. Add mode is the exception — an
-  unconfirmed sheet must not create a span out of its prefilled defaults. Save
-  and Cancel both set `isResolved` so the `onDisappear` fallback runs once at
-  most.
+  `EntryEditorView` sheet down or tapping outside it commits, in add mode as well
+  as edit. The single exception is an add sheet the user never touched: its
+  prefilled 9-to-5 is a suggestion, so an untouched form is dropped rather than
+  becoming an eight-hour span. `opening` captures the initial values and
+  `isModified` compares against them. Save and Cancel both set `isResolved` so
+  the `onDisappear` fallback runs once at most.
 - **The app icon is one full-bleed square PNG.** iOS applies its own rounded
   mask, so `AppIcon.png` must be 1024×1024, opaque, and edge-to-edge with no
   pre-rounded corners or transparent margin. The unprocessed source art is

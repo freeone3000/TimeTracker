@@ -26,6 +26,10 @@ struct EntryEditorView: View {
     /// fallback in `onDisappear` does not fire a second time.
     @State private var isResolved = false
 
+    /// What the sheet opened with, so an interactive dismiss can tell a touched
+    /// form from an untouched one.
+    private let opening: (start: Date, end: Date, isOpen: Bool)
+
     /// - Parameter day: the day being edited, used to seed sensible defaults.
     init(mode: Mode, day: Date, projectID: UUID, calendar: Calendar = .current) {
         self.mode = mode
@@ -34,14 +38,13 @@ struct EntryEditorView: View {
         switch mode {
         case .add:
             let defaultStart = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
-            _start = State(initialValue: defaultStart)
-            _end = State(initialValue: defaultStart.addingTimeInterval(8 * 3600))
-            _isOpen = State(initialValue: false)
+            opening = (defaultStart, defaultStart.addingTimeInterval(8 * 3600), false)
         case .edit(let entry):
-            _start = State(initialValue: entry.start)
-            _end = State(initialValue: entry.end ?? entry.start.addingTimeInterval(3600))
-            _isOpen = State(initialValue: entry.isOpen)
+            opening = (entry.start, entry.end ?? entry.start.addingTimeInterval(3600), entry.isOpen)
         }
+        _start = State(initialValue: opening.start)
+        _end = State(initialValue: opening.end)
+        _isOpen = State(initialValue: opening.isOpen)
     }
 
     var body: some View {
@@ -90,9 +93,10 @@ struct EntryEditorView: View {
         }
         .presentationDetents([.medium, .large])
         .onDisappear {
-            // Swiping down or tapping outside keeps the edits — only Cancel discards.
-            // Adding is the exception: an unconfirmed sheet must not create a span.
-            guard !isResolved, !isAdding, isValid else { return }
+            // Swiping down or tapping outside keeps the work — only Cancel discards.
+            // An Add sheet nobody touched is the exception: its prefilled 9-to-5 is
+            // a suggestion, not a span the user asked for.
+            guard !isResolved, isValid, isModified || !isAdding else { return }
             apply()
         }
     }
@@ -100,6 +104,11 @@ struct EntryEditorView: View {
     private var isAdding: Bool { if case .add = mode { true } else { false } }
     private var duration: TimeInterval { max(0, end.timeIntervalSince(start)) }
     private var isValid: Bool { isOpen || end >= start }
+
+    /// Whether the form still holds exactly what it opened with.
+    private var isModified: Bool {
+        start != opening.start || end != opening.end || isOpen != opening.isOpen
+    }
 
     private func save() {
         isResolved = true
