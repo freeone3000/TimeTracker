@@ -14,16 +14,23 @@ struct EntryEditorView: View {
 
     private let mode: Mode
     private let day: Date
+    /// Which project a newly added span belongs to. Editing never moves a span
+    /// between projects — that would need a picker the day screen has no room for.
+    private let projectID: UUID
 
     @State private var start: Date
     @State private var end: Date
     /// Mirrors "no end yet". Only offered when it cannot create a second open entry.
     @State private var isOpen: Bool
+    /// Set once Save or Cancel has decided the outcome, so the interactive-dismiss
+    /// fallback in `onDisappear` does not fire a second time.
+    @State private var isResolved = false
 
     /// - Parameter day: the day being edited, used to seed sensible defaults.
-    init(mode: Mode, day: Date, calendar: Calendar = .current) {
+    init(mode: Mode, day: Date, projectID: UUID, calendar: Calendar = .current) {
         self.mode = mode
         self.day = day
+        self.projectID = projectID
         switch mode {
         case .add:
             let defaultStart = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
@@ -67,7 +74,10 @@ struct EntryEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") {
+                        isResolved = true
+                        dismiss()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).disabled(!isValid)
@@ -79,6 +89,12 @@ struct EntryEditorView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .onDisappear {
+            // Swiping down or tapping outside keeps the edits — only Cancel discards.
+            // Adding is the exception: an unconfirmed sheet must not create a span.
+            guard !isResolved, !isAdding, isValid else { return }
+            apply()
+        }
     }
 
     private var isAdding: Bool { if case .add = mode { true } else { false } }
@@ -86,19 +102,24 @@ struct EntryEditorView: View {
     private var isValid: Bool { isOpen || end >= start }
 
     private func save() {
+        isResolved = true
+        apply()
+        dismiss()
+    }
+
+    private func apply() {
         switch mode {
         case .add:
-            context.insert(TimeEntry(start: start, end: end))
+            context.insert(TimeEntry(start: start, end: end, projectID: projectID))
         case .edit(let entry):
             entry.start = start
             entry.end = isOpen ? nil : max(end, start)
         }
         try? context.save()
-        dismiss()
     }
 }
 
 #Preview {
-    EntryEditorView(mode: .add, day: .now)
-        .modelContainer(for: TimeEntry.self, inMemory: true)
+    EntryEditorView(mode: .add, day: .now, projectID: UUID())
+        .modelContainer(for: [TimeEntry.self, Project.self], inMemory: true)
 }

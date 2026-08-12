@@ -1,23 +1,27 @@
 import SwiftUI
 import SwiftData
 
-/// Per-day totals for one week, with a CSV share action.
+/// Per-day totals for one project's week, with a CSV share action.
 ///
-/// Takes its week as an input and builds its own `@Query` from it, so changing
-/// weeks re-runs the fetch rather than filtering a full-table read in memory.
+/// Takes its week and project as inputs and builds its own `@Query` from them,
+/// so changing either re-runs a scoped fetch rather than filtering a full-table
+/// read in memory.
 struct WeekSummaryView: View {
     @Environment(\.calendar) private var calendar
-    @AppStorage(HourlyRate.storageKey) private var hourlyRate = HourlyRate.defaultValue
 
     private let week: DateInterval
+    private let projectID: UUID
+    private let projectName: String
     private let isCurrentWeek: Bool
     @Query private var entries: [TimeEntry]
 
-    init(week: DateInterval, isCurrentWeek: Bool) {
+    init(week: DateInterval, project: Project, isCurrentWeek: Bool) {
         self.week = week
+        self.projectID = project.id
+        self.projectName = project.name
         self.isCurrentWeek = isCurrentWeek
         _entries = Query(
-            filter: TimeEntry.overlapping(week),
+            filter: TimeEntry.overlapping(week, project: project.id),
             sort: [SortDescriptor(\TimeEntry.start, order: .forward)]
         )
     }
@@ -39,7 +43,7 @@ struct WeekSummaryView: View {
             VStack(spacing: 0) {
                 ForEach(summaries) { summary in
                     NavigationLink {
-                        DayDetailView(day: summary.date)
+                        DayDetailView(day: summary.date, projectID: projectID)
                     } label: {
                         DaySummaryRow(summary: summary, calendar: calendar, isToday: calendar.isDateInToday(summary.date))
                     }
@@ -52,40 +56,28 @@ struct WeekSummaryView: View {
             }
             .background(.background.secondary, in: .rect(cornerRadius: 16))
 
-            VStack(spacing: 4) {
-                HStack {
-                    Text("Week total").font(.headline)
-                    Spacer()
-                    Text(total.fractionalHoursText)
-                        .monospacedDigit()
-                        .font(.headline)
-                }
-
-                HStack {
-                    Text("Earnings").font(.subheadline).foregroundStyle(.secondary)
-                    Spacer()
-                    Text(Earnings.text(Earnings.amount(for: total, hourlyRate: hourlyRate)))
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                }
-                .accessibilityElement(children: .combine)
+            HStack {
+                Text("Week total").font(.headline)
+                Spacer()
+                Text(total.fractionalHoursText)
+                    .monospacedDigit()
+                    .font(.headline)
             }
             .padding(.horizontal, 16)
         }
     }
 
     private func header(total: TimeInterval, summaries: [DaySummary]) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        let fileName = CSVExport.fileName(for: week, calendar: calendar, project: projectName)
+        return HStack(alignment: .firstTextBaseline) {
             Text(weekTitle).font(.headline)
-            Spacer(minLength: 8)
-            HourlyRateField()
             Spacer(minLength: 8)
             ShareLink(
                 item: CSVDocument(
-                    text: CSVExport.csv(for: summaries, calendar: calendar, hourlyRate: hourlyRate),
-                    fileName: CSVExport.fileName(for: week, calendar: calendar)
+                    text: CSVExport.csv(for: summaries, calendar: calendar),
+                    fileName: fileName
                 ),
-                preview: SharePreview(CSVExport.fileName(for: week, calendar: calendar))
+                preview: SharePreview(fileName)
             ) {
                 Label("Export CSV", systemImage: "square.and.arrow.up")
                     .labelStyle(.iconOnly)

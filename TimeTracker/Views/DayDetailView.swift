@@ -1,25 +1,27 @@
 import SwiftUI
 import SwiftData
 
-/// Every span touching one day, with add / edit / delete.
+/// Every span of one project touching one day, with add / edit / delete.
 struct DayDetailView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.calendar) private var calendar
 
     private let day: Date
     private let dayInterval: DateInterval
+    private let projectID: UUID
     @Query private var entries: [TimeEntry]
 
     @State private var editing: TimeEntry?
     @State private var isAdding = false
 
-    init(day: Date, calendar: Calendar = .current) {
+    init(day: Date, projectID: UUID, calendar: Calendar = .current) {
         let start = calendar.startOfDay(for: day)
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
         self.day = start
         self.dayInterval = DateInterval(start: start, end: end)
+        self.projectID = projectID
         _entries = Query(
-            filter: TimeEntry.overlapping(DateInterval(start: start, end: end)),
+            filter: TimeEntry.overlapping(DateInterval(start: start, end: end), project: projectID),
             sort: [SortDescriptor(\TimeEntry.start, order: .forward)]
         )
     }
@@ -62,10 +64,10 @@ struct DayDetailView: View {
             }
         }
         .sheet(item: $editing) { entry in
-            EntryEditorView(mode: .edit(entry), day: day)
+            EntryEditorView(mode: .edit(entry), day: day, projectID: projectID)
         }
         .sheet(isPresented: $isAdding) {
-            EntryEditorView(mode: .add, day: day)
+            EntryEditorView(mode: .add, day: day, projectID: projectID)
         }
     }
 

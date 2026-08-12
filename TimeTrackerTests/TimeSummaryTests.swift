@@ -118,16 +118,15 @@ struct CSVExportTests {
         let csv = CSVExport.csv(
             for: summaries,
             calendar: utcCalendar,
-            hourlyRate: 100,
             locale: Locale(identifier: "en_US")
         )
         let lines = csv.components(separatedBy: "\r\n").dropLast() // trailing terminator
 
         #expect(lines.count == 9)
-        #expect(lines.first == "Date,Weekday,Hours (Decimal),Earnings")
-        #expect(lines.contains("2026-08-12,Wednesday,8.50,850.00"))
-        #expect(lines.contains("2026-08-10,Monday,0.00,0.00"))
-        #expect(lines.last == "Total,,8.50,850.00")
+        #expect(lines.first == "Date,Weekday,Hours (Decimal)")
+        #expect(lines.contains("2026-08-12,Wednesday,8.50"))
+        #expect(lines.contains("2026-08-10,Monday,0.00"))
+        #expect(lines.last == "Total,,8.50")
     }
 
     @Test("Fields containing separators are quoted")
@@ -141,5 +140,34 @@ struct CSVExportTests {
     func fileName() throws {
         let week = TimeSummary.week(containing: try date("2026-08-12 10:00"), calendar: utcCalendar)
         #expect(CSVExport.fileName(for: week, calendar: utcCalendar) == "timesheet-week-of-2026-08-10.csv")
+    }
+
+    @Test("File name carries the project so exports of one week do not collide")
+    func fileNameIncludesProject() throws {
+        let week = TimeSummary.week(containing: try date("2026-08-12 10:00"), calendar: utcCalendar)
+        #expect(
+            CSVExport.fileName(for: week, calendar: utcCalendar, project: "Acme Corp")
+            == "timesheet-acme-corp-week-of-2026-08-10.csv"
+        )
+    }
+
+    @Test("Project slugs stay filesystem safe", arguments: [
+        ("Acme Corp", "acme-corp"),
+        ("Client / Retainer", "client-retainer"),
+        ("  spaced  out  ", "spaced-out"),
+        ("Ünïcode 42", "ünïcode-42"),
+        ("🚀", ""),
+    ])
+    func slugs(input: String, expected: String) {
+        #expect(CSVExport.slug(input) == expected)
+    }
+
+    @Test("A project that slugs away entirely falls back to the plain name")
+    func unnameableProject() throws {
+        let week = TimeSummary.week(containing: try date("2026-08-12 10:00"), calendar: utcCalendar)
+        #expect(
+            CSVExport.fileName(for: week, calendar: utcCalendar, project: "🚀")
+            == "timesheet-week-of-2026-08-10.csv"
+        )
     }
 }

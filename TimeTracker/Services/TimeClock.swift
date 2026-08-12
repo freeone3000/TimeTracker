@@ -5,6 +5,9 @@ import SwiftData
 ///
 /// Kept separate from the views so the state machine ("at most one open entry")
 /// lives in one place and is testable without any UI.
+///
+/// Projects do not relax that invariant: the clock is a single physical punch
+/// card, so clocking in on one project closes any span running on another.
 @MainActor
 struct TimeClock {
     let context: ModelContext
@@ -26,15 +29,28 @@ struct TimeClock {
         return open.first
     }
 
-    var isClockedIn: Bool {
-        ((try? openEntry()) ?? nil) != nil
+    func isClockedIn(on project: UUID) -> Bool {
+        ((try? openEntry(for: project)) ?? nil) != nil
     }
 
-    /// Starts a new entry. No-op (returns the existing entry) if already clocked in.
+    /// The open entry only when it belongs to `project`.
+    func openEntry(for project: UUID) throws -> TimeEntry? {
+        guard let open = try openEntry(), open.projectID == project else { return nil }
+        return open
+    }
+
+    /// Starts a new entry on `project`.
+    ///
+    /// Already clocked in on that project: no-op, returning the running entry.
+    /// Clocked in on a *different* project: that span is closed at `date` first,
+    /// so switching projects hands the clock over rather than double-counting.
     @discardableResult
-    func clockIn(at date: Date = .now) throws -> TimeEntry {
-        if let existing = try openEntry() { return existing }
-        let entry = TimeEntry(start: date)
+    func clockIn(project: UUID, at date: Date = .now) throws -> TimeEntry {
+        if let existing = try openEntry() {
+            if existing.projectID == project { return existing }
+            existing.end = max(date, existing.start)
+        }
+        let entry = TimeEntry(start: date, projectID: project)
         context.insert(entry)
         try context.save()
         return entry
@@ -52,14 +68,17 @@ struct TimeClock {
         return entry
     }
 
-    /// Flips the clock and reports the state it landed in.
+    /// Flips the clock for `project` and reports the state it landed in.
+    ///
+    /// A span running on another project counts as clocked *out* here, so the
+    /// toggle starts this project's clock (and stops the other one).
     @discardableResult
-    func toggle(at date: Date = .now) throws -> Bool {
-        if try openEntry() != nil {
+    func toggle(project: UUID, at date: Date = .now) throws -> Bool {
+        if try openEntry(for: project) != nil {
             try clockOut(at: date)
             return false
         }
-        try clockIn(at: date)
+        try clockIn(project: project, at: date)
         return true
     }
 }

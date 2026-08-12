@@ -4,17 +4,17 @@ import UniformTypeIdentifiers
 
 /// Builds the CSV rendering of a week's per-day summary.
 enum CSVExport {
-    static let header = ["Date", "Weekday", "Hours (Decimal)", "Earnings"]
+    static let header = ["Date", "Weekday", "Hours (Decimal)"]
 
     /// RFC 4180 style CSV: CRLF line endings, quoted fields, ISO-8601 dates.
     ///
     /// Dates are emitted as `yyyy-MM-dd` and weekday names in the given locale,
     /// which keeps the file sortable in a spreadsheet while staying readable.
-    /// Earnings are unformatted numbers so a spreadsheet reads them as such.
+    /// The project is named in the file name, not in a column: every row of one
+    /// export belongs to the same project, so a column would just repeat itself.
     static func csv(
         for summaries: [DaySummary],
         calendar: Calendar,
-        hourlyRate: Double,
         locale: Locale = .current
     ) -> String {
         let isoDay = DateFormatter()
@@ -35,28 +35,42 @@ enum CSVExport {
                 isoDay.string(from: summary.date),
                 weekday.string(from: summary.date),
                 summary.duration.fractionalHoursText,
-                Earnings.csvText(Earnings.amount(for: summary.duration, hourlyRate: hourlyRate)),
             ])
         }
-        let total = TimeSummary.total(of: summaries)
         rows.append([
             "Total",
             "",
-            total.fractionalHoursText,
-            Earnings.csvText(Earnings.amount(for: total, hourlyRate: hourlyRate)),
+            TimeSummary.total(of: summaries).fractionalHoursText,
         ])
 
         return rows.map { $0.map(escape).joined(separator: ",") }.joined(separator: "\r\n") + "\r\n"
     }
 
-    /// `yyyy-MM-dd` of the week's first day, for the exported file name.
-    static func fileName(for week: DateInterval, calendar: Calendar) -> String {
+    /// The project slug plus `yyyy-MM-dd` of the week's first day.
+    ///
+    /// The project is part of the name so two exports of the same week land in
+    /// Files as distinct documents instead of overwriting each other.
+    static func fileName(for week: DateInterval, calendar: Calendar, project: String? = nil) -> String {
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        return "timesheet-week-of-\(formatter.string(from: week.start)).csv"
+
+        let slug = project.map(self.slug) ?? ""
+        let name = slug.isEmpty ? "timesheet" : "timesheet-\(slug)"
+        return "\(name)-week-of-\(formatter.string(from: week.start)).csv"
+    }
+
+    /// Lowercased, hyphen-separated, filesystem-safe form of a project name.
+    ///
+    /// Anything that is not a letter or digit becomes a separator, so names with
+    /// slashes, colons or emoji cannot produce an unusable file name.
+    static func slug(_ project: String) -> String {
+        let parts = project.lowercased().split { !$0.isLetter && !$0.isNumber }
+        // Truncating can leave a dangling separator, e.g. "…-week-week-of-".
+        return String(parts.joined(separator: "-").prefix(40))
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
     }
 
     /// Quote a field only when it needs it, doubling any embedded quotes.
